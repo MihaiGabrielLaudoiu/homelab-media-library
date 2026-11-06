@@ -1,0 +1,7 @@
+# Environment & secrets (never commit .env)
+.env
+.env.*
+!.env.example
+
+# Local scratch
+.playwright-mcp/

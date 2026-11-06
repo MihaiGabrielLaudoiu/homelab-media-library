@@ -1,0 +1,108 @@
+# Sanitized excerpt of the media-library services.
+# Real values live outside this repository. Replace every <PLACEHOLDER>.
+# Upstream images are not redistributed here; this file only shows configuration.
+
+name: media-library
+
+services:
+  komga:
+    image: gotson/komga:latest
+    container_name: komga
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+      - SPRING_PROFILES_ACTIVE=prod
+      - JAVA_TOOL_OPTIONS=-Xms512m -Xmx1024m -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -XX:+ParallelRefProcEnabled
+    deploy:
+      resources:
+        limits:
+          memory: 1.5G
+        reservations:
+          memory: 1G
+    devices:
+      - /dev/dri:/dev/dri            # optional: hardware acceleration for image work
+    expose:
+      - "<KOMGA_PORT>"                      # reachable only from the internal network, not published
+    volumes:
+      - ${MEDIA_ROOT}/komga/config:/config
+      - ${MEDIA_ROOT}/komga/books:/books
+      - ${MEDIA_ROOT}/komga/manga:/manga
+      - ${MEDIA_ROOT}/komga/comics:/comics
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - media_net
+
+  komga-proxy:
+    image: nginx:latest
+    container_name: komga-proxy
+    restart: unless-stopped
+    depends_on:
+      - komga
+    ports:
+      - "<PROXY_PUBLISH_PORT>:80"    # bind to the LAN or 127.0.0.1 only, never 0.0.0.0 on a router
+    volumes:
+      - ./komga-proxy/default.conf:/etc/nginx/conf.d/default.conf:ro
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - media_net
+
+  komf:
+    image: sndxr/komf:latest
+    container_name: komf
+    restart: unless-stopped
+    depends_on:
+      - komga
+    user: "1000:1000"
+    environment:
+      - KOMF_LOG_LEVEL=INFO
+      - JAVA_TOOL_OPTIONS=-XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -XX:ShenandoahGCHeuristics=compact -XX:ShenandoahGuaranteedGCInterval=3600000 -XX:TrimNativeHeapInterval=3600000
+    ports:
+      - "127.0.0.1:<KOMF_UI_PORT>:<KOMF_PORT>"   # admin/API only on localhost
+    volumes:
+      - ${MEDIA_ROOT}/komf/config:/config
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - media_net
+
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: navidrome
+    restart: unless-stopped
+    environment:
+      - ND_SCANSCHEDULE=1h
+      - ND_LOGLEVEL=info
+      - ND_SESSIONTIMEOUT=24h
+      - ND_ENABLESHARING=true
+    ports:
+      - "<NAVIDROME_PUBLISH_PORT>:<NAVIDROME_PORT>"
+    volumes:
+      - ${MEDIA_ROOT}/navidrome/data:/data
+      - ${MUSIC_ROOT}:/music:ro      # music library mounted read-only
+    networks:
+      - media_net
+
+  suwayomi:
+    image: ghcr.io/suwayomi/tachidesk:latest
+    container_name: suwayomi
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+      - DOWNLOAD_AS_CBZ=true
+      - AUTO_DOWNLOAD_CHAPTERS=true
+    ports:
+      - "<SUWAYOMI_PUBLISH_PORT>:<SUWAYOMI_PORT>"
+    volumes:
+      - ${MEDIA_ROOT}/suwayomi/config:/home/suwayomi/.local/share/Tachidesk
+      - ${MEDIA_ROOT}/komga/manga:/manga    # same manga folder Komga reads
+    networks:
+      - media_net
+
+networks:
+  media_net:
+    driver: bridge
